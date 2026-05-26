@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Attendance Management System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    body { margin:0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background:#f6f7fb; color:#1f2430; }
+    .container { max-width: 1100px; margin: 32px auto; padding: 0 16px; }
+    .card { background:#fff; border:1px solid #e5e7eb; border-radius: 12px; padding: 20px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); }
+    .row { display:flex; gap:16px; align-items:center; flex-wrap: wrap; }
+    .btn { background:#2563eb; color:white; border:none; border-radius:8px; padding:10px 14px; cursor:pointer; font-weight:600; }
+    .btn.secondary { background:#6b7280; }
+    .btn.danger { background:#dc2626; }
+    .btn.success { background:#059669; }
+    .input, select { border:1px solid #d1d5db; border-radius:8px; padding:10px 12px; }
+    table { width:100%; border-collapse: collapse; margin-top:12px; }
+    th, td { border-bottom:1px solid #e5e7eb; padding:10px; text-align:left; }
+    th { background:#f3f4f6; }
+    .header { display:flex; justify-content:space-between; align-items:center; margin-bottom: 16px; }
+    .tag { padding:4px 8px; border-radius:999px; font-size:12px; font-weight:700; background:#eff6ff; color:#1d4ed8; }
+    .progress { height: 10px; background:#e5e7eb; border-radius: 999px; overflow:hidden; }
+    .progress > div { height:100%; background:#10b981; }
+    .warn { color:#b45309; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 12px; margin-top:8px; }
+    .nav { display:flex; gap:8px; }
+    .heading { font-size: 22px; font-weight: 700; margin: 0 0 12px; }
+    .subheading { font-size: 16px; font-weight: 600; margin: 12px 0 6px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const API_BASE = 'http://localhost:8080';
+
+    function useLocalStorage(key, initial) {
+      const [val, setVal] = React.useState(() => {
+        const v = localStorage.getItem(key);
+        return v ? JSON.parse(v) : initial;
+      });
+      React.useEffect(() => { localStorage.setItem(key, JSON.stringify(val)); }, [key, val]);
+      return [val, setVal];
+    }
+
+    function fetchJSON(url, opts = {}) {
+      return fetch(url, opts).then(async r => {
+        const t = await r.text();
+        const data = t ? JSON.parse(t) : null;
+        if (!r.ok) throw new Error((data && data.error) || r.statusText);
+        return data;
+      });
+    }
+
+    function Login({ onLoggedIn }) {
+      const [role, setRole] = React.useState('STUDENT');
+      const [userId, setUserId] = React.useState('');
+      const [password, setPassword] = React.useState('');
+      const [adminSecret, setAdminSecret] = React.useState('');
+      const [error, setError] = React.useState('');
+
+      const submit = async e => {
+        e.preventDefault();
+        setError('');
+        try {
+          if (role === 'ADMIN') {
+            if (!adminSecret) throw new Error('Enter Admin Secret');
+            onLoggedIn({ role: 'ADMIN', name: 'Administrator', token: adminSecret });
+            return;
+          }
+          const res = await fetchJSON(`${API_BASE}/api/auth/${role.toLowerCase()}/login`, {
+            method: 'POST',
+            headers: { 'Content-Type':'application/json' },
+            body: JSON.stringify({ userId, password })
+          });
+          onLoggedIn(res);
+        } catch (err) {
+          setError(err.message);
+        }
+      };
+
+      return (
+        <div className="container">
+          <div className="card" style={{maxWidth: 420, margin: '60px auto'}}>
+            <div className="header">
+              <div className="heading">Attendance Login</div>
+              <span className="tag">{role}</span>
+            </div>
+            <div className="row" style={{marginBottom: 16}}>
+              <button className={"btn " + (role==='STUDENT'?'':'secondary')} onClick={() => setRole('STUDENT')}>Student</button>
+              <button className={"btn " + (role==='TEACHER'?'':'secondary')} onClick={() => setRole('TEACHER')}>Teacher</button>
+              <button className={"btn " + (role==='ADMIN'?'':'secondary')} onClick={() => setRole('ADMIN')}>Admin</button>
+            </div>
+            <form onSubmit={submit}>
+              <div style={{display:'grid', gap:10}}>
+                {role === 'ADMIN' ? (
+                  <input className="input" type="password" placeholder="Admin Secret Token" value={adminSecret} onChange={e=>setAdminSecret(e.target.value)} />
+                ) : (
+                  <>
+                    <input className="input" placeholder={(role==='STUDENT'?'Student':'Teacher')+' ID'} value={userId} onChange={e=>setUserId(e.target.value)} />
+                    <input className="input" type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)} />
+                  </>
+                )}
+                <button className="btn" type="submit">Login</button>
+              </div>
+            </form>
+            {error && <div className="warn" style={{marginTop: 12}}>{error}</div>}
+          </div>
+        </div>
+      )
+    }
+
+    function AttendanceTable({ rows, onMark, onToggle, editable=false }) {
+      return (
+        <table>
+          <thead>
+            <tr>
+              <th>Student</th>
+              <th>Student ID</th>
+              <th>Status</th>
+              {editable && <th>Action</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.studentId}>
+                <td>{r.name}</td>
+                <td>{r.studentId}</td>
+                <td>{r.status || '-'}</td>
+                <td>
+                  {onMark && <>
+                    <button className="btn success" onClick={()=>onMark(r.studentId,'PRESENT')}>Present</button>
+                    <button className="btn danger" style={{marginLeft:8}} onClick={()=>onMark(r.studentId,'ABSENT')}>Absent</button>
+                  </>}
+                  {onToggle && <button className="btn" onClick={()=>onToggle(r)}>Change</button>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
+    }
+
+    function TeacherDashboard({ auth, onLogout }) {
+      const token = auth.token;
+      const [subjects, setSubjects] = React.useState([]);
+      const [students, setStudents] = React.useState([]);
+      const [subjectCode, setSubjectCode] = React.useState('');
+      const [date, setDate] = React.useState(() => new Date().toISOString().slice(0,10));
+      const [info, setInfo] = React.useState('');
+      const [error, setError] = React.useState('');
+      const headers = React.useMemo(()=>({ 'Content-Type':'application/json', 'Authorization': 'Bearer '+token }), [token]);
+
+      React.useEffect(()=>{ fetchJSON(`${API_BASE}/api/teacher/me/assignments`, { headers }).then(setSubjects).catch(()=>{}); }, []);
+      React.useEffect(()=>{ fetchJSON(`${API_BASE}/api/teacher/students`, { headers }).then(setStudents).catch(()=>{}); }, []);
+
+      const mark = async (sid, status) => {
+        if (!subjectCode || !date) { setError('Choose subject and date'); return; }
+        setError(''); setInfo('');
+        try {
+          await fetchJSON(`${API_BASE}/api/teacher/attendance/mark`, {
+            method:'POST', headers, body: JSON.stringify({ studentId: sid, subjectCode, date, status })
+          });
+          setInfo(`Marked ${status} for ${sid}`);
+        } catch (e) { setError(e.message); }
+      };
+
+      const [viewDate, setViewDate] = React.useState(() => new Date().toISOString().slice(0,10));
+      const [viewRows, setViewRows] = React.useState([]);
+      const loadByDate = async () => {
+        if (!subjectCode || !viewDate) { setError('Choose subject and date'); return; }
+        setError('');
+        const data = await fetchJSON(`${API_BASE}/api/teacher/attendance/by-date?subjectCode=${subjectCode}&date=${viewDate}`, { headers });
+        const map = new Map(data.map(a => [a.student.studentId, a.status]));
+        const rows = students.map(s => ({ name: s.name, studentId: s.studentId, status: map.get(s.studentId) || '-' }));
+        setViewRows(rows);
+      };
+
+      const [reportRows, setReportRows] = React.useState([]);
+      const [reportDates, setReportDates] = React.useState([]);
+      const [repMonth, setRepMonth] = React.useState(new Date().getMonth()+1);
+      const [repYear, setRepYear] = React.useState(new Date().getFullYear());
+
+      const loadMonthlyReport = async () => {
+        if (!subjectCode) { setError('Choose subject'); return; }
+        setError('');
+        const res = await fetchJSON(`${API_BASE}/api/teacher/attendance/monthly?subjectCode=${subjectCode}&year=${repYear}&month=${repMonth}`, { headers });
+        setReportDates(res.dates);
+        setReportRows(Object.entries(res.data).map(([sid, d]) => ({ studentId: sid, ...d })));
+      };
+
+      const downloadCsv = () => {
+        window.open(`${API_BASE}/api/teacher/attendance/export?subjectCode=${subjectCode}&year=${repYear}&month=${repMonth}`);
+      };
+
+      const toggleRow = async (row) => {
+        const status = row.status === 'PRESENT' ? 'ABSENT' : 'PRESENT';
+        try {
+          await fetchJSON(`${API_BASE}/api/teacher/attendance/update`, {
+            method:'PUT', headers, body: JSON.stringify({ studentId: row.studentId, subjectCode, date: viewDate, status })
+          });
+          loadByDate();
+        } catch (e) { setError(e.message); }
+      };
+
+      return (
+        <div className="container">
+          <div className="header">
+            <div className="heading">Teacher Dashboard</div>
+            <div className="nav">
+              <span className="tag">{auth.name} • {auth.userId}</span>
+              <button className="btn secondary" onClick={onLogout}>Logout</button>
+            </div>
+          </div>
+          <div className="card">
+            <div className="row">
+              <div>
+                <div className="subheading">Subject (Assigned)</div>
+                <select value={subjectCode} onChange={e=>setSubjectCode(e.target.value)}>
+                  <option value="">Select subject</option>
+                  {subjects.map(s => <option key={s.subject.subjectCode} value={s.subject.subjectCode}>{s.subject.subjectCode} — {s.subject.subjectName}</option>)}
+                </select>
+              </div>
+              <div>
+                <div className="subheading">Date</div>
+                <input className="input" type="date" value={date} onChange={e=>setDate(e.target.value)} />
+              </div>
+            </div>
+            <AttendanceTable rows={students} onMark={mark} />
+            {info && <div className="card" style={{marginTop:12}}>{info}</div>}
+            {error && <div className="warn">{error}</div>}
+          </div>
+
+          <div className="card" style={{marginTop:16}}>
+            <div className="row">
+              <div>
+                <div className="subheading">View/Update by Date</div>
+                <input className="input" type="date" value={viewDate} onChange={e=>setViewDate(e.target.value)} />
+              </div>
+              <button className="btn" onClick={loadByDate}>Change</button>
+            </div>
+            <AttendanceTable rows={viewRows} editable onToggle={toggleRow}/>
+          </div>
+
+          
+        </div>
+      );
+    }
+
+    function StudentDashboard({ auth, onLogout }) {
+      const token = auth.token;
+      const headers = React.useMemo(()=>({ 'Authorization': 'Bearer '+token }), [token]);
+      const [summary, setSummary] = React.useState([]);
+      const [month, setMonth] = React.useState(new Date().getMonth()+1);
+      const [year, setYear] = React.useState(new Date().getFullYear());
+      const [subjects, setSubjects] = React.useState([]);
+      const [subjectCode, setSubjectCode] = React.useState('');
+      const [records, setRecords] = React.useState([]);
+      const [profile, setProfile] = React.useState(null);
+
+      const loadSummary = () => fetchJSON(`${API_BASE}/api/student/attendance/summary`, { headers }).then(setSummary);
+      const loadMonthly = () => fetchJSON(`${API_BASE}/api/student/attendance/monthly?year=${year}&month=${month}${subjectCode?`&subjectCode=${subjectCode}`:''}`, { headers }).then(setRecords);
+      const loadProfile = () => fetchJSON(`${API_BASE}/api/student/profile`, { headers }).then(setProfile);
+      const loadSubjects = () => fetchJSON(`${API_BASE}/api/subjects`, { headers }).then(setSubjects);
+
+      React.useEffect(()=>{ loadSummary(); loadMonthly(); loadProfile(); loadSubjects(); }, [year, month, subjectCode]);
+
+      const overall = (() => {
+        const p = summary.reduce((acc, s) => acc + s.presentCount, 0);
+        const t = summary.reduce((acc, s) => acc + s.totalCount, 0);
+        const pct = t ? (p*100/t) : 0;
+        return { p, t, pct };
+      })();
+
+      return (
+        <div className="container">
+          <div className="header">
+            <div className="heading">Student Dashboard</div>
+            <div className="nav">
+              <span className="tag">{auth.name} • {auth.userId}</span>
+              <button className="btn secondary" onClick={onLogout}>Logout</button>
+            </div>
+          </div>
+          {profile && <div className="card">
+            <div className="subheading">Profile</div>
+            <div>Name: <strong>{profile.name}</strong></div>
+            <div>Student ID: <strong>{profile.studentId}</strong></div>
+          </div>}
+          <div className="card" style={{marginTop:16}}>
+            <div className="subheading">Overall Attendance</div>
+            <div className="progress"><div style={{width: overall.pct.toFixed(0)+'%'}}></div></div>
+            <div style={{marginTop:8}}>{overall.p}/{overall.t} days • {overall.pct.toFixed(1)}%</div>
+            {overall.pct < 75 && <div className="warn" style={{marginTop:8}}>Warning: Attendance below 75%</div>}
+          </div>
+
+          <div className="card" style={{marginTop:16}}>
+            <div className="subheading">Subject-wise Summary</div>
+            <table>
+              <thead><tr><th>Subject</th><th>Present</th><th>Total</th><th>Percentage</th></tr></thead>
+              <tbody>
+                {summary.map(s => (
+                  <tr key={s.subjectCode}>
+                    <td>{s.subjectCode} — {s.subjectName}</td>
+                    <td>{s.presentCount}</td>
+                    <td>{s.totalCount}</td>
+                    <td>{s.percentage.toFixed(1)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="card" style={{marginTop:16}}>
+            <div className="subheading">Monthly Records</div>
+            <div className="row">
+              <select value={month} onChange={e=>setMonth(parseInt(e.target.value,10))}>
+                {Array.from({length:12}, (_,i)=>i+1).map(m => <option key={m} value={m}>{m}</option>)}
+              </select>
+              <input className="input" type="number" value={year} onChange={e=>setYear(parseInt(e.target.value,10))}/>
+              <select value={subjectCode} onChange={e=>setSubjectCode(e.target.value)}>
+                <option value="">All subjects</option>
+                {subjects.map(s => <option key={s.subjectCode} value={s.subjectCode}>{s.subjectCode}</option>)}
+              </select>
+            </div>
+            <table>
+              <thead><tr><th>Date</th><th>Subject</th><th>Status</th></tr></thead>
+              <tbody>
+                {records.map(r => (
+                  <tr key={r.id}>
+                    <td>{r.date}</td>
+                    <td>{r.subject.subjectCode}</td>
+                    <td>{r.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    function AdminDashboard({ auth, onLogout }) {
+      const token = auth.token;
+      const headers = { 'Content-Type': 'application/json', 'X-Seed-Token': token };
+      const [msg, setMsg] = React.useState('');
+      const [err, setErr] = React.useState('');
+
+      const [stu, setStu] = React.useState({ name: '', studentId: '', password: 'password' });
+      const addStudent = async (e) => {
+        e.preventDefault();
+        try {
+          await fetchJSON(`${API_BASE}/api/admin/student`, { method: 'POST', headers, body: JSON.stringify(stu) });
+          setMsg(`Student ${stu.studentId} added!`);
+          setStu({ name: '', studentId: '', password: 'password' });
+        } catch (e) { setErr(e.message); }
+      };
+
+      const [tea, setTea] = React.useState({ name: '', teacherId: '', password: 'password' });
+      const addTeacher = async (e) => {
+        e.preventDefault();
+        try {
+          await fetchJSON(`${API_BASE}/api/admin/teacher`, { method: 'POST', headers, body: JSON.stringify(tea) });
+          setMsg(`Teacher ${tea.teacherId} added!`);
+          setTea({ name: '', teacherId: '', password: 'password' });
+        } catch (e) { setErr(e.message); }
+      };
+
+      const [asn, setAsn] = React.useState({ teacherId: '', subjectCode: '' });
+      const assign = async (e) => {
+        e.preventDefault();
+        try {
+          await fetchJSON(`${API_BASE}/api/admin/assign`, { method: 'POST', headers, body: JSON.stringify(asn) });
+          setMsg(`Subject ${asn.subjectCode} assigned to ${asn.teacherId}!`);
+        } catch (e) { setErr(e.message); }
+      };
+
+      const seed = async () => {
+        try {
+          await fetchJSON(`${API_BASE}/api/admin/seed-demo`, { method: 'POST', headers });
+          setMsg('Demo data seeded successfully!');
+        } catch (e) { setErr(e.message); }
+      };
+
+      return (
+        <div className="container">
+          <div className="header">
+            <div className="heading">Admin Dashboard</div>
+            <button className="btn secondary" onClick={onLogout}>Logout</button>
+          </div>
+
+          <div className="row">
+            <div className="card" style={{flex: 1}}>
+              <div className="subheading">Add New Student</div>
+              <form onSubmit={addStudent} style={{display:'grid', gap:8}}>
+                <input className="input" placeholder="Full Name" value={stu.name} onChange={e=>setStu({...stu, name:e.target.value})} required />
+                <input className="input" placeholder="Student ID (e.g. S1001)" value={stu.studentId} onChange={e=>setStu({...stu, studentId:e.target.value})} required />
+                <input className="input" type="password" placeholder="Password" value={stu.password} onChange={e=>setStu({...stu, password:e.target.value})} required />
+                <button className="btn" type="submit">Add Student</button>
+              </form>
+            </div>
+
+            <div className="card" style={{flex: 1}}>
+              <div className="subheading">Add New Teacher</div>
+              <form onSubmit={addTeacher} style={{display:'grid', gap:8}}>
+                <input className="input" placeholder="Full Name" value={tea.name} onChange={e=>setTea({...tea, name:e.target.value})} required />
+                <input className="input" placeholder="Teacher ID (e.g. T2001)" value={tea.teacherId} onChange={e=>setTea({...tea, teacherId:e.target.value})} required />
+                <input className="input" type="password" placeholder="Password" value={tea.password} onChange={e=>setTea({...tea, password:e.target.value})} required />
+                <button className="btn" type="submit">Add Teacher</button>
+              </form>
+            </div>
+          </div>
+
+          <div className="row" style={{marginTop: 16}}>
+            <div className="card" style={{flex: 1}}>
+              <div className="subheading">Assign Subject to Teacher</div>
+              <form onSubmit={assign} style={{display:'grid', gap:8}}>
+                <input className="input" placeholder="Teacher ID" value={asn.teacherId} onChange={e=>setAsn({...asn, teacherId:e.target.value})} required />
+                <input className="input" placeholder="Subject Code (e.g. TCS-401)" value={asn.subjectCode} onChange={e=>setAsn({...asn, subjectCode:e.target.value})} required />
+                <button className="btn success" type="submit">Assign Subject</button>
+              </form>
+            </div>
+
+            
+          </div>
+
+          {msg && <div className="card success" style={{marginTop: 16, background: '#ecfdf5', color: '#065f46'}}>{msg}</div>}
+          {err && <div className="warn" style={{marginTop: 16}}>{err}</div>}
+        </div>
+      );
+    }
+
+    function App() {
+      const [auth, setAuth] = useLocalStorage('auth', null);
+      const logout = () => setAuth(null);
+      if (!auth) return <Login onLoggedIn={setAuth} />;
+      if (auth.role === 'ADMIN') return <AdminDashboard auth={auth} onLogout={logout} />;
+      if (auth.role === 'TEACHER') return <TeacherDashboard auth={auth} onLogout={logout} />;
+      return <StudentDashboard auth={auth} onLogout={logout} />;
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
+
+<!-- frontend - npx serve . 
+backend - .\mvnw.cmd spring-boot:run  -->
