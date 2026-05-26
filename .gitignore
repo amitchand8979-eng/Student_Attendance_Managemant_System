@@ -1,0 +1,7 @@
+target/
+*.class
+*.jar
+*.zip
+node_modules/
+dist/
+build/
